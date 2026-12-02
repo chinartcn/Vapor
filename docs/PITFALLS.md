@@ -43,7 +43,7 @@
 ### 2.3 watch / effect 泄漏 `[适用 · 待办]`
 
 - 旧仓库音乐播放器：`search` 的 `watch` stop 函数被丢弃，`reset_state` 不停止 → 每次 reset 累积 effect。
-- 新骨架的 `effect()` 返回 stop 函数，切换页面/重置状态时**必须保存并调用**，否则重绘次数会累积。
+- `effect()` / `watch()` 返回 `EffectHandle`，切换页面/重置状态时**必须保存并调用 `.stop()`**，否则重绘次数会累积。
 
 ### 2.4 同一帧多次重绘 `[适用 · 待办]`
 

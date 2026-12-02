@@ -7,7 +7,7 @@
 
     count = ref(0)
     double = computed(lambda: count.value * 2)
-    watch(double, lambda v: print("now", v))
+    watch(double, lambda new, old: print("now", new))
     count.value = 3      # 自动打印 now 6
 
 实现是经典的订阅/发布 + 依赖收集，纯 Python，无原生依赖。
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-__all__ = ["ref", "computed", "watch", "effect", "Ref", "Computed"]
+__all__ = ["ref", "computed", "watch", "effect", "EffectHandle", "Ref", "Computed"]
 
 
 class _Dep:
@@ -32,16 +32,59 @@ class _Dep:
         fn = _active_effect
         if fn is not None and fn not in self.subs:
             self.subs.append(fn)
+            # EffectHandle 记录自己订阅了哪些 dep，重跑/停止时据此退订
+            deps = getattr(fn, "_deps", None)
+            if deps is not None and self not in deps:
+                deps.append(self)
+
+    def untrack(self, fn) -> None:
+        if fn in self.subs:
+            self.subs.remove(fn)
 
     def trigger(self) -> None:
         # 复制一份，避免遍历中订阅集合被修改
         for fn in list(self.subs):
-            fn()
+            # EffectHandle 走 run()；Computed 的 _mark_dirty 是普通 callable
+            fn.run() if isinstance(fn, EffectHandle) else fn()
 
 
 _active_effect: Callable[[], None] | None = None
 # 嵌套追踪用栈，effect 里读别的 ref 时上下文正确恢复
 _effect_stack: list[Callable[[], None] | None] = []
+
+
+class EffectHandle:
+    """effect/watch 的返回值。run() = 手动重跑，stop() = 停止并退订。"""
+
+    __slots__ = ("_fn", "_deps", "_stopped")
+
+    def __init__(self, fn: Callable[[], None]) -> None:
+        self._fn = fn
+        self._deps: list[_Dep] = []
+        self._stopped = False
+
+    def run(self) -> None:
+        if self._stopped:
+            return
+        # 先退订旧依赖再重新收集：重跑后不再读取的 ref 不会继续唤醒
+        for dep in self._deps:
+            dep.untrack(self)
+        self._deps.clear()
+        global _active_effect
+        _effect_stack.append(_active_effect)
+        try:
+            _active_effect = self
+            self._fn()
+        finally:
+            _active_effect = _effect_stack.pop()
+
+    def stop(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        for dep in self._deps:
+            dep.untrack(self)
+        self._deps.clear()
 
 
 class Ref:
@@ -118,25 +161,15 @@ def computed(getter: Callable[[], Any]) -> Computed:
     return Computed(getter, watched=True)
 
 
-def effect(fn: Callable[[], None]) -> Callable[[], None]:
-    """立即运行 fn 并收集依赖，之后依赖变化时重跑。返回停止函数。"""
-
-    def runner() -> None:
-        global _active_effect
-        _effect_stack.append(_active_effect)
-        try:
-            _active_effect = runner
-            fn()
-        finally:
-            _active_effect = _effect_stack.pop()
-
-    runner()
-    return runner  # 调用返回值可“手动重跑”；停止见 _dispose
+def effect(fn: Callable[[], None]) -> EffectHandle:
+    """立即运行 fn 并收集依赖，之后依赖变化时重跑。返回 EffectHandle。"""
+    handle = EffectHandle(fn)
+    handle.run()  # 首次立即执行并收集依赖
+    return handle
 
 
-def watch(source: Ref | Computed, callback: Callable[[Any, Any], None]) -> Callable[[], None]:
-    """监听 source，变化时 callback(new, old)。"""
-
+def watch(source: Ref | Computed, callback: Callable[[Any, Any], None]) -> EffectHandle:
+    """监听 source，变化时 callback(new, old)。返回 EffectHandle（.stop() 停止）。"""
     prev = [source.value]
     return effect(lambda: _watch_runner(source, callback, prev))
 

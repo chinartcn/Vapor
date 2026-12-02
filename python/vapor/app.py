@@ -25,6 +25,8 @@ class App:
         self._bridge = None
         self._stop = None
         self._root: Widget | None = None
+        self._batching = False       # 事件处理窗口：合并本事件内的多次 trigger
+        self._draw_pending = False   # 窗口内是否有待刷新
 
     def _get_bridge(self):
         """惰性加载桥接层。未编译原生时返回内存 mock，便于纯 Python 验证逻辑。"""
@@ -42,21 +44,39 @@ class App:
         tree = self._root.render()
         self._get_bridge().set_tree(self.title, tree)
 
+    def _request_draw(self) -> None:
+        """响应式 effect 的入口：批处理窗口内只打标记，窗口结束统一画一次。"""
+        if self._batching:
+            self._draw_pending = True
+            return
+        self._draw()
+
     def run(self) -> None:
         # builder 只调用一次 —— 状态只在此时创建，之后不再重建
         self._root = self.builder()
         # 响应式循环：首次绘制 + 任意依赖变化时重绘（同一棵 root）
-        self._stop = effect(self._draw)
+        self._stop = effect(self._request_draw)
         self._get_bridge().run(self._dispatch)
 
     def _dispatch(self, event: dict) -> None:
-        """桥接层上报事件：按控件 id 在同一棵树上找回回调并执行。"""
+        """桥接层上报事件：按控件 id 在同一棵树上找回回调并执行。
+
+        事件期间开启批处理：回调里改多个 ref 只打标记，事件结束统一重绘一次。
+        """
         target = event.get("target")
-        widget = self._find_widget(self._root, target)
-        if widget is not None and "on_click" in widget.props:
-            cb = widget.props["on_click"]
-            if callable(cb):
-                cb()
+        self._batching = True
+        self._draw_pending = False
+        try:
+            widget = self._find_widget(self._root, target)
+            if widget is not None and "on_click" in widget.props:
+                cb = widget.props["on_click"]
+                if callable(cb):
+                    cb()
+        finally:
+            self._batching = False
+            if self._draw_pending:
+                self._draw_pending = False
+                self._draw()
 
     def _find_widget(self, tree: Widget, target: str) -> Widget | None:
         # 简化实现：实际按控件分配的 id 查找；骨架阶段先返回根节点兜底
@@ -71,4 +91,4 @@ class App:
 
     def stop(self) -> None:
         if self._stop is not None:
-            self._stop()
+            self._stop.stop()

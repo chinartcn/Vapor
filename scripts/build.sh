@@ -50,3 +50,60 @@ if command -v cargo-ndk >/dev/null 2>&1 && [ -n "${ANDROID_NDK_HOME:-}" ]; then
 else
     echo "跳过（缺 cargo-ndk 或 ANDROID_NDK_HOME）"
 fi
+
+echo "===== [4] Effect 停止 + 批处理自测 ====="
+PYTHONPATH=python:python/apps python3 - <<'PY'
+from vapor.core import ref, computed, watch, effect
+from vapor import App
+
+# 4a. 同步语义不能破（老测试）
+n = ref(1); d = computed(lambda: n.value * 2)
+seen = []
+watch(d, lambda new, old: seen.append(new))
+n.value = 3
+assert seen == [6], seen
+
+# 4b. stop 真停止：stop 后改 ref 不再回调
+h = watch(n, lambda new, old: seen.append(("after", new)))
+h.stop()
+n.value = 10
+assert ("after", 10) not in seen, seen
+
+# 4c. 重跑时退订旧依赖：不再读的 ref 变化不应唤醒
+a = ref(0); b = ref(0); flag = ref(True)
+runs = []
+def fn():
+    runs.append(1)
+    a.value
+    if flag.value:
+        b.value
+e = effect(fn)
+assert len(runs) == 1
+flag.value = False               # 此后不再读 b
+b.value = 99
+assert len(runs) == 2, f"b 变化仍唤醒了 effect: {runs}"
+
+# 4d. 批处理：一个事件只 draw 一次
+from notepad import notepad
+app = App(notepad, title="记事本")
+draws = []
+class FakeBridge:
+    def set_tree(self, title, tree): draws.append(tree)
+    def run(self, dispatch): self.dispatch = dispatch
+app._bridge = FakeBridge()
+app.run()
+assert len(draws) == 1
+add_id = [c.get("id") for c in draws[-1]["children"]
+          if c["kind"] == "button" and c.get("text") == "新建"][0]
+draft = next(c.props["value"] for c in app._root.props["children"]
+             if getattr(c, "kind", "") == "text_input")
+
+draft.value = "批处理测试"
+base = len(draws)
+
+# 必须走真实事件入口 _dispatch，批处理窗口在这里开启
+app._dispatch({"target": add_id})
+delta = len(draws) - base
+assert delta == 1, f"一次事件重绘了 {delta} 次"
+print("Effect 停止 + 批处理 OK")
+PY
