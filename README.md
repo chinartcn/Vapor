@@ -46,7 +46,7 @@
 ## 快速开始
 
 ```python
-from vapor import ref, App, Button, Label, Column
+from vapor import ref, App, Button, Label, Column, List
 
 def notepad():
     notes = ref([])
@@ -58,12 +58,17 @@ def notepad():
 
     return Column(
         Label("我的记事本"),
-        *[Label(n) for n in notes.value],   # 响应式：notes 变了这里自动重列
-        Button("新建", on_click=add),
+        List(notes, item_view=lambda n, i: Label(n)),  # ✅ render 时按 notes.value 动态生成
+        Button("新建", id="add", on_click=add),
     )
 
 App(notepad).run()
 ```
+
+> **响应式的关键**：传给控件的是 `ref`/`computed` 本身，不是它的当前值快照。
+> `*[Label(n) for n in notes.value]` 这种在 build 时就展开成固定列表的写法是**错的**——
+> 它只在启动时求值一次，之后 `notes` 变化不会重列。要用 `List(items=ref)`。
+> builder 也只在 `App.run()` 时调用一次，状态 ref 因此身份稳定，effect 订阅才有效。
 
 ## 状态
 

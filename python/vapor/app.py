@@ -24,6 +24,7 @@ class App:
         self.title = title
         self._bridge = None
         self._stop = None
+        self._root: Widget | None = None
 
     def _get_bridge(self):
         """惰性加载桥接层。未编译原生时返回内存 mock，便于纯 Python 验证逻辑。"""
@@ -37,18 +38,21 @@ class App:
         return self._bridge
 
     def _draw(self) -> None:
-        tree = self.builder().render()
+        # 只 render 同一棵控件树：state ref 身份稳定，effect 订阅才有效
+        tree = self._root.render()
         self._get_bridge().set_tree(self.title, tree)
 
     def run(self) -> None:
-        # 响应式循环：首次绘制 + 任意依赖变化时重绘
+        # builder 只调用一次 —— 状态只在此时创建，之后不再重建
+        self._root = self.builder()
+        # 响应式循环：首次绘制 + 任意依赖变化时重绘（同一棵 root）
         self._stop = effect(self._draw)
         self._get_bridge().run(self._dispatch)
 
     def _dispatch(self, event: dict) -> None:
-        """桥接层上报事件：按控件 id 找回回调并执行。"""
+        """桥接层上报事件：按控件 id 在同一棵树上找回回调并执行。"""
         target = event.get("target")
-        widget = self._find_widget(self.builder(), target)
+        widget = self._find_widget(self._root, target)
         if widget is not None and "on_click" in widget.props:
             cb = widget.props["on_click"]
             if callable(cb):
