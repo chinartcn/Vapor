@@ -1,0 +1,22 @@
+# Rust
+target/
+*.so
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+local.properties
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store

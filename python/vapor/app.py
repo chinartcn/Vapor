@@ -1,0 +1,70 @@
+"""vapor.app —— 应用生命周期 + 响应式渲染循环。
+
+职责：
+  - 把 Python 控件树序列化后交给 Rust 桥接层绘制
+  - 建立响应式 effect：状态变了 → 重新渲染控件树 → 交给桥接层更新
+  - 分发控件事件（button 点击等）回 Python 回调
+
+这里没有绘制代码，只有"描述 → 桥接 → 事件"的循环。
+"""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from .core import effect
+from .widgets import Widget
+
+__all__ = ["App"]
+
+
+class App:
+    def __init__(self, builder: Callable[[], Widget], title: str = "Vapor") -> None:
+        self.builder = builder
+        self.title = title
+        self._bridge = None
+        self._stop = None
+
+    def _get_bridge(self):
+        """惰性加载桥接层。未编译原生时返回内存 mock，便于纯 Python 验证逻辑。"""
+        if self._bridge is None:
+            try:
+                from . import _bridge as bridge  # 原生扩展
+                self._bridge = bridge
+            except ImportError:
+                from ._bridge_mock import Bridge as MockBridge
+                self._bridge = MockBridge()
+        return self._bridge
+
+    def _draw(self) -> None:
+        tree = self.builder().render()
+        self._get_bridge().set_tree(self.title, tree)
+
+    def run(self) -> None:
+        # 响应式循环：首次绘制 + 任意依赖变化时重绘
+        self._stop = effect(self._draw)
+        self._get_bridge().run(self._dispatch)
+
+    def _dispatch(self, event: dict) -> None:
+        """桥接层上报事件：按控件 id 找回回调并执行。"""
+        target = event.get("target")
+        widget = self._find_widget(self.builder(), target)
+        if widget is not None and "on_click" in widget.props:
+            cb = widget.props["on_click"]
+            if callable(cb):
+                cb()
+
+    def _find_widget(self, tree: Widget, target: str) -> Widget | None:
+        # 简化实现：实际按控件分配的 id 查找；骨架阶段先返回根节点兜底
+        if getattr(tree, "id", None) == target:
+            return tree
+        for child in tree.props.get("children", []):
+            if isinstance(child, Widget):
+                found = self._find_widget(child, target)
+                if found is not None:
+                    return found
+        return None
+
+    def stop(self) -> None:
+        if self._stop is not None:
+            self._stop()
