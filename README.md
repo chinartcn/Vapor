@@ -41,7 +41,8 @@
 | `python/vapor/` | 框架核心：响应式 `core.py`、控件封装 `widgets.py`、应用基类 `app.py` |
 | `python/apps/notepad.py` | 第一个应用，跑通完整链路的样板 |
 | `rust/vapor-bridge/` | 薄桥接层：把 Python 调用转发给 rust_widgets |
-| `android/` | 最小 Activity：承载 CPython + rust_widgets 窗口 + 权限/音频桥 |
+| `android/` | 最小 Activity + `VaporCapabilities`（音乐/拍照/图片/网络能力桥） |
+| `docs/` | [BUILD.md](docs/BUILD.md) 构建流程、[PITFALLS.md](docs/PITFALLS.md) 踩坑记录 |
 
 ## 快速开始
 

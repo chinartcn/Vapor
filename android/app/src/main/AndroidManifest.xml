@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vapor App：Python 应用框架宿主。包名与 Activity 同为 com.vapor
+     （旧仓库 manifest 是 com.vapor.shell、Activity 在 com.vapor，导致 R 找不到；
+      新骨架统一包名，避免 PITFALLS 4.1 的坑）。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.vapor"
+    android:versionCode="1"
+    android:versionName="0.1.0">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+
+    <!-- 权限声明 = 可用范围；危险权限在真正调用能力时才经 requestPermissionFromNative 弹窗申请。
+         当前能力桥已实现：INTERNET(音乐/图片)、CAMERA+READ_MEDIA_IMAGES(拍照/壁纸)。
+         其余先声明备用，后续搬能力时无需再改 manifest。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- 硬件非必需：无摄像头设备也能装 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <application
+        android:label="Vapor"
+        android:hasCode="true"
+        android:hardwareAccelerated="true">
+
+        <activity
+            android:name="com.vapor.VaporActivity"
+            android:label="Vapor"
+            android:theme="@style/VaporTheme"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

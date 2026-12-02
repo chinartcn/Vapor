@@ -1,6 +1,7 @@
 package com.vapor;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.view.Surface;
@@ -40,11 +41,24 @@ public class VaporActivity extends Activity {
     private View splash;
     private final Handler handler = new Handler();
     private boolean firstFrameDone = false;
+    private boolean nativeInited = false;    // 防 nativeShutdown 重复调用（surfaceDestroyed + onDestroy）
     private static final long SPLASH_FALLBACK_MS = 10_000;
+
+    /** native 关闭的幂等封装：surface 销毁和 Activity 销毁都会走到这里。 */
+    private void shutdownNativeOnce() {
+        if (!nativeInited) return;
+        nativeInited = false;
+        nativeShutdown();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // 能力桥需要 Activity 上下文（拍照回调 / ContentResolver / 壁纸）
+        VaporCapabilities.attach(this);
+        // 壁纸主色写入 VAPOR_SYSTEM_SEED，供 Python 主题派生
+        VaporCapabilities.applyWallpaperSeed();
 
         // FrameLayout：SurfaceView 在下，splash 覆盖层在上，遮住初始化空窗
         SurfaceView view = new SurfaceView(this);
@@ -63,14 +77,17 @@ public class VaporActivity extends Activity {
 
         view.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) {
-                nativeInit(holder.getSurface(), view.getWidth(), view.getHeight(),
-                        getResources().getDisplayMetrics().density);
+                if (!nativeInited) {
+                    nativeInit(holder.getSurface(), view.getWidth(), view.getHeight(),
+                            getResources().getDisplayMetrics().density);
+                    nativeInited = true;
+                }
             }
             @Override public void surfaceChanged(SurfaceHolder holder, int f, int w, int h) {
-                nativeResize(w, h);
+                if (nativeInited) nativeResize(w, h);
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
-                nativeShutdown();
+                shutdownNativeOnce();
             }
         });
     }
@@ -93,6 +110,13 @@ public class VaporActivity extends Activity {
                 }).start();
     }
 
+    /** 拍照结果转发给能力桥（相机写入 MediaStore 后由桥接层解码成 RGBA 槽）。 */
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        VaporCapabilities.onActivityResult(req, result, data, this);
+    }
+
     /** native 侧请求运行时权限时走这里（必须主线程）。 */
     public void requestPermissionFromNative(final String permission, final int code) {
         runOnUiThread(() -> requestPermissions(new String[]{permission}, code));
@@ -100,6 +124,15 @@ public class VaporActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        // 结果只回传 native：Python 侧 ensure(CAMERA) 等待此结果后再调 takePhoto。
         nativePermissionResult(code, results.length > 0 && results[0] == 0);
+    }
+
+    @Override
+    protected void onDestroy() {
+        VaporCapabilities.shutdown();   // 释放 MediaPlayer、解绑 Activity
+        shutdownNativeOnce();           // 幂等：surfaceDestroyed 可能已经调过
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 }

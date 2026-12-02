@@ -81,9 +81,19 @@ python3 -m compileall -q python/vapor python/apps
 - 记事本：新建 → 列表立即多一行，计数更新；清空 → 归零。
 - 无 `Canvas.__new__` / `AttributeError` 类 ABI 错配。
 
-## 7. 已知待办（新骨架尚未做）
+## 7. 状态与已知待办
 
-- [ ] APK 组装与签名脚本（可从旧仓库 `assemble_apk.sh` 搬）
-- [ ] 新鲜度门禁落到 `build.sh`
-- [ ] Java 能力桥（音乐/拍照/权限）从旧仓库搬入
-- [ ] splash 覆盖层 + 首帧通知（`VaporActivity.java`，本轮已修，待真机验证）
+已完成：
+
+- [x] APK 组装与签名脚本 `scripts/assemble_apk.sh`（从旧仓库适配：单 APK、包名 com.vapor）
+- [x] Java 能力桥 `VaporCapabilities.java`（音乐/拍照/图片/网络 + 音频焦点 + 壁纸主色）
+- [x] splash 覆盖层 + 首帧通知 + native 关闭幂等（`VaporActivity.java`）
+
+仍待办：
+
+- [ ] 新鲜度门禁落到 `build.sh`（产物 mtime 比源码旧则强制重建）
+- [ ] 原生 JNI 转发：`nativeInit/nativeResize/...` 在 Rust 侧仍是骨架 TODO，
+      需要补 JNI_OnLoad 才能把 Java 能力桥的静态槽真正接到 Python
+- [ ] 真机验证 splash 首帧撤层、拍照权限链、音乐播放
+
+> 构建 APK：`./scripts/build.sh`（产 so）→ `./scripts/assemble_apk.sh`（组装签名）→ `adb install -r build/output/Vapor.apk`
